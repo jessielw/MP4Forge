@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 from PySide6.QtCore import QSize, Qt, QThread, QTimer, Signal, Slot
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QShowEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QFileDialog,
@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 
 from core.enums.job_status import JobStatus
 from core.muxer import VideoMuxer
-from core.payloads.mux_job import MuxJob
+from core.payloads.mux_job import InvalidMuxJob, MuxJob
 from core.queue_manager import QueueCallback, QueueManager
 from frontend_desktop.context import context
 from frontend_desktop.global_signals import GSigs
@@ -145,6 +145,7 @@ class OutputTab(QWidget):
         )
 
         # output path selection
+        self._suggested_output_path: Path | None = None
         self.output_entry = QPlainTextEdit(
             self, readOnly=True, placeholderText="Select output file..."
         )
@@ -239,7 +240,29 @@ class OutputTab(QWidget):
     @Slot(object)
     def _on_suggested_output_filepath(self, suggested_path: Path) -> None:
         """Handle suggested output filepath from other tabs"""
+        self._suggested_output_path = suggested_path
         self.output_entry.setPlainText(str(suggested_path))
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        video_tab: VideoTab = self.main_window.tabs[Tabs.Video]
+        if video_tab.is_tab_ready():
+            return
+
+        output_text = self.output_entry.toPlainText()
+        if output_text and Path(output_text) != self._suggested_output_path:
+            return
+
+        audio_tabs: MultiAudioTab = self.main_window.tabs[Tabs.Audio]
+        audio_states = audio_tabs.export_all_audio_states()
+        if audio_states:
+            audio_path = audio_states[0].input_file
+            self._on_suggested_output_filepath(
+                audio_path.with_name(f"{audio_path.stem}_muxed.m4a")
+            )
+        else:
+            self._suggested_output_path = None
+            self.output_entry.clear()
 
     @Slot()
     def _browse_output_file(self) -> None:
@@ -255,15 +278,24 @@ class OutputTab(QWidget):
         elif output_path:
             browse_path = str(output_path)
 
-        # open save file dialog
+        video_tab: VideoTab = self.main_window.tabs[Tabs.Video]
+        audio_tabs: MultiAudioTab = self.main_window.tabs[Tabs.Audio]
+        audio_only = not video_tab.is_tab_ready() and bool(
+            audio_tabs.export_all_audio_states()
+        )
+        file_filter = "M4A Files (*.m4a)" if audio_only else "MP4 Files (*.mp4)"
         file_path, _ = QFileDialog.getSaveFileName(
             self,
             "Select Output File",
             browse_path,
-            "MP4 Files (*.mp4);;All Files (*)",
+            f"{file_filter};;All Files (*)",
         )
         if file_path:
-            self.output_entry.setPlainText(file_path)
+            selected_path = Path(file_path)
+            if audio_only and not selected_path.suffix:
+                selected_path = selected_path.with_suffix(".m4a")
+            self._suggested_output_path = None
+            self.output_entry.setPlainText(str(selected_path))
 
     @Slot()
     def _add_current_job(self) -> None:
@@ -276,72 +308,41 @@ class OutputTab(QWidget):
             )
             return
 
-        # check if output path exists and ask to overwrite if needed
-        output_path = Path(out_path)
-        if output_path.exists():
-            if (
-                QMessageBox.question(
-                    self,
-                    "Output File Exists",
-                    f"{output_path}\n\npath already exists. Do you want to overwrite it?",
-                )
-                != QMessageBox.StandardButton.Yes
-            ):
-                GSigs().main_window_update_status_tip.emit(
-                    "Output file already exists - please choose a different path", 3000
-                )
-                return
-
         # collect tab widgets from main window
         video_tab: VideoTab = self.main_window.tabs[Tabs.Video]
         audio_tabs: MultiAudioTab = self.main_window.tabs[Tabs.Audio]
         subtitle_tab: MultiSubtitleTab = self.main_window.tabs[Tabs.Subtitles]
         chapter_tab: ChapterTab = self.main_window.tabs[Tabs.Chapters]
 
-        # validate output path
-        output_path = self.output_entry.toPlainText().strip()
-        if not output_path:
-            GSigs().main_window_update_status_tip.emit(
-                "Please select an output file", 3000
-            )
-            return
-
-        # video
-        # check if video tab is ready
-        if not video_tab.is_tab_ready():
-            GSigs().main_window_update_status_tip.emit(
-                "Video tab is not ready - video file required", 3000
-            )
-            return
-
-        # get video tab state
-        video_state = video_tab.export_state()
-        if not video_state:
-            GSigs().main_window_update_status_tip.emit(
-                "Cannot export video state", 3000
-            )
-            return
-
-        # get audio states (optional - empty tabs are filtered out)
-        audio_states = audio_tabs.export_all_audio_states()
-
-        # get subtitle states (optional - empty tabs are filtered out)
-        subtitle_states = subtitle_tab.export_all_subtitle_states()
-
-        # gather chapters (optional)
-        chapter_state = chapter_tab.export_state()
-
-        # build MuxJob with full state objects
+        output_path = Path(out_path)
         job = MuxJob(
-            video=video_state,
-            audio_tracks=audio_states,
-            subtitle_tracks=subtitle_states,
-            chapters=chapter_state if chapter_state else None,
-            output_file=Path(output_path),
+            video=video_tab.export_state(),
+            audio_tracks=audio_tabs.export_all_audio_states(),
+            subtitle_tracks=subtitle_tab.export_all_subtitle_states(),
+            chapters=chapter_tab.export_state(),
+            output_file=output_path,
         )
 
-        # add to queue
-        self.queue_manager.add_job(job)
+        try:
+            if output_path.exists():
+                job.validate()
+                if (
+                    QMessageBox.question(
+                        self,
+                        "Output File Exists",
+                        f"{output_path}\n\nThis file already exists. Overwrite it?",
+                    )
+                    != QMessageBox.StandardButton.Yes
+                ):
+                    GSigs().main_window_update_status_tip.emit(
+                        "Output file already exists - please choose a different path",
+                        3000,
+                    )
+                    return
+            self.queue_manager.add_job(job)
+        except InvalidMuxJob as error:
+            GSigs().main_window_update_status_tip.emit(str(error), 5000)
+            return
         GSigs().main_window_update_status_tip.emit("Job added to queue", 2000)
 
         # reset all tabs after adding job (if checkbox enabled)
@@ -350,6 +351,7 @@ class OutputTab(QWidget):
             audio_tabs.multi_track.reset_to_single_tab()
             subtitle_tab.multi_track.reset_to_single_tab()
             chapter_tab.reset_tab()
+            self._suggested_output_path = None
             self.output_entry.clear()
 
     @Slot()

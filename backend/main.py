@@ -25,7 +25,7 @@ from core.enums.job_status import JobStatus
 from core.job_states import AudioState, ChapterState, SubtitleState, VideoState
 from core.logger import LOG, LogLevel
 from core.muxer import ProgressCallback, VideoMuxer
-from core.payloads.mux_job import MuxJob
+from core.payloads.mux_job import InvalidMuxJob, MuxJob
 from core.queue_manager import QueueCallback, QueueManager
 from core.utils.autoqpf import auto_gen_chapters
 from core.utils.file_utils import browse_directory
@@ -456,28 +456,36 @@ async def get_all_jobs():
 async def add_job_to_queue(request: AddJobRequest):
     """Add a new job to the queue."""
     try:
+        if not request.output_file.strip():
+            raise InvalidMuxJob("Choose an output file.")
+
         LOG.debug(
             f"Adding job with {len(request.audio_tracks)} audio tracks and {len(request.subtitle_tracks)} subtitle tracks"
         )
 
         # build VideoState
-        video_lang = None
-        if request.video_language:
-            try:
-                video_lang = Iso639Language.match(request.video_language)
-            except:
-                pass
+        video_state = None
+        if request.video_file and request.video_file.strip():
+            video_lang = None
+            if request.video_language:
+                try:
+                    video_lang = Iso639Language.match(request.video_language)
+                except:
+                    pass
 
-        video_state = VideoState(
-            input_file=Path(request.video_file),
-            language=video_lang,
-            title=request.video_title or "",
-            delay_ms=request.video_delay,
-        )
+            video_state = VideoState(
+                input_file=Path(request.video_file),
+                language=video_lang,
+                title=request.video_title or "",
+                delay_ms=request.video_delay,
+            )
 
         # build AudioStates
         audio_states = []
         for audio in request.audio_tracks:
+            audio_file = audio.get("filePath")
+            if not isinstance(audio_file, str) or not audio_file.strip():
+                raise InvalidMuxJob("Choose a file for each audio track.")
             audio_lang = None
             if audio.get("language"):
                 try:
@@ -487,7 +495,7 @@ async def add_job_to_queue(request: AddJobRequest):
 
             audio_states.append(
                 AudioState(
-                    input_file=Path(audio["filePath"]),
+                    input_file=Path(audio_file),
                     language=audio_lang,
                     title=audio.get("title", ""),
                     delay_ms=audio.get("delay", 0),
@@ -540,6 +548,8 @@ async def add_job_to_queue(request: AddJobRequest):
         job_id = state.queue_manager.add_job(job)
 
         return {"success": True, "job_id": str(job_id), "job": serialize_job(job)}
+    except InvalidMuxJob as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
     except Exception as e:
         LOG.error(f"Failed to add job: {e}")
         raise HTTPException(status_code=500, detail=str(e))

@@ -90,6 +90,7 @@ class QueueManager:
 
     def add_job(self, job: MuxJob) -> UUID:
         """Add a job to the queue"""
+        job.validate()
         self.jobs[job.job_id] = job
         self.queue_order.append(job.job_id)
 

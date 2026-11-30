@@ -25,7 +25,7 @@ class ReadFileRequest(BaseModel):
 
 
 class AddJobRequest(BaseModel):
-    video_file: str
+    video_file: str | None = None
     video_language: str | None = None
     video_title: str | None = None
     video_delay: int = 0

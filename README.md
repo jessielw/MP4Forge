@@ -37,7 +37,7 @@ A modern MP4 muxing tool with a desktop GUI interface, powered by MP4Box.
 **Audio**: AAC, AC3, E-AC3, MP2, MP3, Opus, OGG, MP4/M4A (with multi-track selection)  
 **Subtitles**: SRT, SSA, ASS, VTT, MP4/M4V  
 **Chapters**: OGM, XML, MP4 (extracted from existing files)  
-**Output**: MP4 container only
+**Output**: MP4 for video jobs and M4A for audio-only jobs
 
 ## Desktop Application Requirements
 
@@ -119,7 +119,7 @@ services:
    - For multi-track MP4 audio files, a track selector dialog will appear
 2. **Configure metadata**: Set language, title, default/forced flags, and delay for each track
 
-3. **Set output**: Go to the Output tab and specify your output file path
+3. **Set output**: Go to the Output tab and specify your output file path. To create an `.m4a` file, add tracks in the Audio tab and leave the Video and Subtitles tabs empty.
 
 4. **Add to queue**: Click "Add Current Job" to add the muxing job to the queue
 

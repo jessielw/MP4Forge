@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { join, parse } from "pathe";
   import { onMount } from "svelte";
   import {
     jobs,
@@ -21,19 +22,31 @@
   import { resetTabsOnAdd } from "$lib/stores/settings";
   import { toast } from "$lib/stores/toast";
   import SaveFileBrowserModal from "./SaveFileBrowserModal.svelte";
-  import { outputTabSetValue } from "$lib/stores/navigation";
 
-  let outputPath = $state("");
+  let selectedOutputPath = $state("");
   let showFileBrowser = $state(false);
   let cancelConfirmIds = $state<Set<string>>(new Set());
   let queueRunning = $state(false);
+  let addingJob = $state(false);
+  let addJobError = $state("");
 
-  // subscribe to outputTabSetValue to update outputPath when video file changes
-  outputTabSetValue.subscribe((value) => {
-    if (value) {
-      outputPath = value;
-    }
-  });
+  const videoFile = $derived($videoTrack.filePath.trim() || undefined);
+  const loadedAudioTracks = $derived(
+    $audioTracks.filter((track) => track.filePath.trim()),
+  );
+  const firstAudioFile = $derived(loadedAudioTracks[0]?.filePath);
+  const outputExtension = $derived(!videoFile && firstAudioFile ? ".m4a" : ".mp4");
+  const sourcePath = $derived(videoFile || firstAudioFile);
+  const parsedSourcePath = $derived(sourcePath ? parse(sourcePath) : undefined);
+  const suggestedFilename = $derived(
+    parsedSourcePath?.name
+      ? `${parsedSourcePath.name}_muxed${outputExtension}`
+      : `output${outputExtension}`,
+  );
+  const outputPath = $derived(
+    selectedOutputPath ||
+      (parsedSourcePath ? join(parsedSourcePath.dir, suggestedFilename) : ""),
+  );
 
   // initialize WebSocket and load jobs on mount
   onMount(() => {
@@ -79,39 +92,32 @@
   }
 
   function handleOutputFileSelect(filePath: string) {
-    outputPath = filePath;
+    selectedOutputPath = filePath;
+    addJobError = "";
   }
 
-  function getDefaultFilename(): string {
-    // try to generate a smart default filename from the video file
-    if ($videoTrack.filePath) {
-      const videoFilename = $videoTrack.filePath.split(/[/\\]/).pop() || "";
-      const nameWithoutExt = videoFilename.replace(/\.[^.]+$/, "");
-      return nameWithoutExt ? `${nameWithoutExt}_muxed.mp4` : "output.mp4";
+  async function handleAddToQueue(event: SubmitEvent) {
+    event.preventDefault();
+    if (addingJob) return;
+    if (!videoFile && !firstAudioFile) {
+      addJobError = "Add a video file or at least one audio track.";
+      return;
     }
-    return "output.mp4";
-  }
-
-  async function handleAddToQueue() {
     if (!outputPath.trim()) {
-      toast.warning("Please select an output file");
+      addJobError = "Select an output file.";
       return;
     }
 
-    // validate video file is present
-    if (!$videoTrack.filePath.trim()) {
-      toast.warning("Video file is required");
-      return;
-    }
-
+    addingJob = true;
+    addJobError = "";
     try {
       // create job from current state - backend will generate ID
       await addJob({
-        videoFile: $videoTrack.filePath,
+        videoFile,
         videoLanguage: $videoTrack.language,
         videoTitle: $videoTrack.title,
         videoDelay: $videoTrack.delay,
-        audioTracks: $audioTracks.map((t) => ({
+        audioTracks: loadedAudioTracks.map((t) => ({
           filePath: t.filePath,
           language: t.language,
           title: t.title,
@@ -119,14 +125,16 @@
           isDefault: t.isDefault,
           trackId: t.trackId,
         })),
-        subtitleTracks: $subtitleTracks.map((t) => ({
-          filePath: t.filePath,
-          language: t.language,
-          title: t.title,
-          isDefault: t.isDefault,
-          isForced: t.isForced,
-          trackId: t.trackId,
-        })),
+        subtitleTracks: $subtitleTracks
+          .filter((t) => t.filePath.trim())
+          .map((t) => ({
+            filePath: t.filePath,
+            language: t.language,
+            title: t.title,
+            isDefault: t.isDefault,
+            isForced: t.isForced,
+            trackId: t.trackId,
+          })),
         chapters: $chaptersText,
         outputFile: outputPath,
       });
@@ -144,10 +152,12 @@
         audioTracks.set([]);
         subtitleTracks.set([]);
         chaptersText.set("");
-        outputPath = "";
+        selectedOutputPath = "";
       }
     } catch (error) {
-      toast.error(`Failed to add job: ${error}`);
+      addJobError = error instanceof Error ? error.message : "Failed to add job";
+    } finally {
+      addingJob = false;
     }
   }
 
@@ -227,49 +237,54 @@
 </script>
 
 <div class="tab-container">
-  <div class="form-group">
-    <label for="output-path">Output File</label>
-    <div class="input-group">
-      <input
-        id="output-path"
-        type="text"
-        bind:value={outputPath}
-        placeholder="Select output file..."
-        readonly
-      />
-      <button class="browse-button" onclick={handleBrowseOutput}>
-        📁 Browse
-      </button>
+  <form onsubmit={handleAddToQueue}>
+    <div class="form-group">
+      <label for="output-path">Output File</label>
+      <div class="input-group">
+        <input
+          id="output-path"
+          name="output-path"
+          type="text"
+          value={outputPath}
+          placeholder="Select output file..."
+          readonly
+        />
+        <button type="button" class="browse-button" onclick={handleBrowseOutput}>
+          📁 Browse
+        </button>
+      </div>
     </div>
-  </div>
 
-  <div class="controls-section">
-    <div class="button-row">
-      <div class="vertical-flex">
-        <div class="checkbox-group">
-          <label>
-            <input type="checkbox" bind:checked={$resetTabsOnAdd} />
-            Reset Tabs on Add
-          </label>
+    <div class="controls-section">
+      <div class="button-row">
+        <div class="vertical-flex">
+          <div class="checkbox-group">
+            <label>
+              <input type="checkbox" bind:checked={$resetTabsOnAdd} />
+              Reset Tabs on Add
+            </label>
+          </div>
+          <button type="submit" class="primary-button" disabled={addingJob}>
+            Add to Queue
+          </button>
         </div>
-        <button class="primary-button" onclick={handleAddToQueue}>
-          Add to Queue
-        </button>
+        <div class="vertical-flex">
+          <button type="button" class="secondary-button" onclick={clearCompletedJobs}>
+            Clear Completed
+          </button>
+          <button
+            type="button"
+            class="queue-button"
+            class:running={queueRunning}
+            onclick={handleToggleQueue}
+          >
+            {queueRunning ? "⏸️ Stop Queue" : "▶️ Start Queue"}
+          </button>
+        </div>
       </div>
-      <div class="vertical-flex">
-        <button class="secondary-button" onclick={clearCompletedJobs}>
-          Clear Completed
-        </button>
-        <button
-          class="queue-button"
-          class:running={queueRunning}
-          onclick={handleToggleQueue}
-        >
-          {queueRunning ? "⏸️ Stop Queue" : "▶️ Start Queue"}
-        </button>
-      </div>
+      <p class="queue-error" aria-live="polite">{addJobError}</p>
     </div>
-  </div>
+  </form>
 
   <div class="queue-section">
     <div class="queue-header">
@@ -365,13 +380,22 @@
   bind:isOpen={showFileBrowser}
   onClose={() => (showFileBrowser = false)}
   onFileSelect={handleOutputFileSelect}
-  defaultExtension=".mp4"
+  defaultExtension={outputExtension}
   title="Select Output File"
-  defaultFilename={getDefaultFilename()}
+  defaultFilename={suggestedFilename}
   initialPath={outputPath}
 />
 
 <style>
+  .queue-error {
+    color: var(--text-primary);
+    margin: 0;
+  }
+
+  .queue-error:not(:empty) {
+    margin-top: 0.5rem;
+  }
+
   .tab-container {
     max-width: 1200px;
     margin: 0 auto;

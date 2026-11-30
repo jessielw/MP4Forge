@@ -138,6 +138,7 @@ class VideoMuxer:
     def _mux_with_mp4box(self, job: MuxJob) -> None:
         """MP4Box muxing implementation."""
         process = None
+        chapters_path: Path | None = None
 
         try:
             # validate MP4Box exists before starting
@@ -159,6 +160,8 @@ class VideoMuxer:
             current_job = self.queue_manager.get_job(job.job_id)
             if current_job and current_job.status == JobStatus.CANCELLED:
                 return
+
+            job.validate()
 
             # build MP4Box command
             cmd = [Conf.mp4box_path]
@@ -253,7 +256,6 @@ class VideoMuxer:
                 cmd.extend(["-add", f"{subtitle.input_file}{subtitle_opts}"])
 
             # add chapters if present
-            chapters_path: Path | None = None
             if job.chapters and job.chapters.chapters:
                 temp_file = tempfile.NamedTemporaryFile(
                     prefix="mp4bc_", suffix=".txt", delete=False
@@ -291,12 +293,18 @@ class VideoMuxer:
 
             self.active_processes[job.job_id] = process
 
-            # Calculate total operations for accurate progress tracking
-            # MP4Box processes: video + audio track(s) + subtitle track(s) + final write
-            total_operations = 1  # video track (always present)
-            total_operations += len(job.audio_tracks)
-            total_operations += len(job.subtitle_tracks)
-            total_operations += 1  # final ISO file writing
+            stages = ["Importing video"] if job.video else []
+            stages.extend(
+                f"Importing audio {number}/{len(job.audio_tracks)}"
+                for number in range(1, len(job.audio_tracks) + 1)
+            )
+            stages.extend(
+                f"Importing subtitle {number}/{len(job.subtitle_tracks)}"
+                for number in range(1, len(job.subtitle_tracks) + 1)
+            )
+            stages.append("Writing output file")
+            writing_operation = len(stages) - 1
+            operation_weight = 100.0 / len(stages)
 
             current_operation = 0
             last_operation_progress = 0
@@ -318,19 +326,21 @@ class VideoMuxer:
                 all_output.append(line)
 
                 # parse progress lines: "Import: |====| (XX/100)" or "ISO File Writing: |====| (XX/100)"
+                is_writing = "ISO File Writing:" in line
                 if (
-                    "Import:" in line
-                    or "Importing ISO File:" in line
-                    or "ISO File Writing:" in line
+                    is_writing or "Import:" in line or "Importing ISO File:" in line
                 ) and "(" in line:
                     try:
                         # extract progress percentage
                         progress_part = line.split("(")[-1].split("/")[0].strip()
                         current_operation_progress = int(progress_part)
 
-                        # detect transition to next operation when progress drops from high to low
-                        if (
-                            current_operation_progress <= 5
+                        if is_writing:
+                            current_operation = writing_operation
+                        # Detect the next import when progress drops from high to low.
+                        elif (
+                            current_operation < writing_operation - 1
+                            and current_operation_progress <= 5
                             and last_operation_progress >= 95
                         ):
                             current_operation += 1
@@ -338,28 +348,12 @@ class VideoMuxer:
                         last_operation_progress = current_operation_progress
 
                         # calculate overall progress (0-100%)
-                        operation_weight = 100.0 / total_operations
                         overall_progress = (current_operation * operation_weight) + (
                             current_operation_progress * operation_weight / 100.0
                         )
                         overall_progress = min(overall_progress, 100.0)
 
-                        # determine descriptive stage message based on current operation
-                        if current_operation == 0:
-                            stage = "Importing video"
-                        elif current_operation <= len(job.audio_tracks):
-                            track_num = current_operation
-                            stage = (
-                                f"Importing audio {track_num}/{len(job.audio_tracks)}"
-                            )
-                        elif current_operation <= len(job.audio_tracks) + len(
-                            job.subtitle_tracks
-                        ):
-                            track_num = current_operation - len(job.audio_tracks)
-                            stage = f"Importing subtitle {track_num}/{len(job.subtitle_tracks)}"
-                        else:
-                            stage = "Writing output file"
-
+                        stage = stages[current_operation]
                         message = f"{stage} ({current_operation_progress}%) - {overall_progress:.1f}% overall"
                         LOG.debug(message)
                         self._notify_progress(overall_progress, message)

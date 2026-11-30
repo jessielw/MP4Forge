@@ -115,6 +115,8 @@
   }
 
   function handleSave() {
+    if (loading || !currentPath) return;
+
     if (!filename.trim()) {
       error = "Please enter a filename";
       return;
@@ -122,11 +124,15 @@
 
     let finalFilename = filename.trim();
 
-    // auto-add extension if missing
+    // An explicit MP4 or M4A extension must match the selected tracks.
     if (
       defaultExtension &&
       !finalFilename.toLowerCase().endsWith(defaultExtension.toLowerCase())
     ) {
+      if (/\.(mp4|m4a)$/i.test(finalFilename)) {
+        error = `Use a filename ending in ${defaultExtension}.`;
+        return;
+      }
       finalFilename += defaultExtension;
     }
 
@@ -164,7 +170,7 @@
   }
 
   function handleKeydown(e: KeyboardEvent) {
-    if (e.key === "Enter") {
+    if (e.key === "Enter" && !e.isComposing) {
       handleSave();
     }
   }
@@ -217,7 +223,7 @@
   </div>
 
   {#if error}
-    <div class="error-message">{error}</div>
+    <div class="error-message" role="alert">{error}</div>
   {/if}
 
   <div class="current-path">
@@ -285,7 +291,7 @@
       type="text"
       bind:value={filename}
       onkeydown={handleKeydown}
-      placeholder="output.mp4"
+      placeholder={defaultFilename}
     />
     {#if defaultExtension}
       <span class="extension-hint">Extension: {defaultExtension}</span>
@@ -294,7 +300,13 @@
 
   <div class="actions">
     <button class="cancel-button" onclick={handleCancel}>Cancel</button>
-    <button class="save-button" onclick={handleSave}>Save</button>
+    <button
+      class="save-button"
+      onclick={handleSave}
+      disabled={loading || !currentPath}
+    >
+      Save
+    </button>
   </div>
 </div>
 
@@ -570,7 +582,12 @@
     color: white;
   }
 
-  .save-button:hover {
+  .save-button:hover:not(:disabled) {
     background-color: #45a049;
+  }
+
+  .save-button:disabled {
+    cursor: default;
+    opacity: 0.5;
   }
 </style>

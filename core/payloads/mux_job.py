@@ -7,6 +7,10 @@ from core.enums.job_status import JobStatus
 from core.job_states import AudioState, ChapterState, SubtitleState, VideoState
 
 
+class InvalidMuxJob(ValueError):
+    """A job cannot be queued with the selected inputs and output."""
+
+
 @dataclass
 class MuxJob:
     """Represents a single muxing job with full metadata"""
@@ -23,6 +27,35 @@ class MuxJob:
     created_at: datetime = field(default_factory=datetime.now)
     started_at: datetime | None = None
     completed_at: datetime | None = None
+
+    def validate(self) -> None:
+        """Check the selected media and output before starting a job."""
+        if self.video is None and not self.audio_tracks:
+            raise InvalidMuxJob("Add a video file or at least one audio track.")
+
+        is_m4a = self.output_file.suffix.lower() == ".m4a"
+        if self.video is None and not is_m4a:
+            raise InvalidMuxJob("Choose an .m4a output file for an audio-only job.")
+        if is_m4a and (self.video or self.subtitle_tracks):
+            raise InvalidMuxJob("Remove video and subtitle tracks to save as .m4a.")
+
+        input_paths = [
+            track.input_file for track in [*self.audio_tracks, *self.subtitle_tracks]
+        ]
+        if self.video:
+            input_paths.append(self.video.input_file)
+        output_path = self.output_file.resolve()
+        for input_path in input_paths:
+            try:
+                same_file = input_path.resolve() == output_path or input_path.samefile(
+                    output_path
+                )
+            except FileNotFoundError:
+                continue
+            if same_file:
+                raise InvalidMuxJob(
+                    "Choose an output file different from the input files."
+                )
 
     def to_dict(self) -> dict:
         """Export job as dictionary for serialization"""

@@ -13,7 +13,7 @@ def _get_working_directories() -> tuple[Path, Path, bool]:
         (Path, Path, bool): Current working directory, runtime directory, frozen.
     """
     # we're in a pyinstaller bundle
-    mei_pass = getattr(sys, "_MEIPASS")
+    mei_pass = getattr(sys, "_MEIPASS", None)
     if getattr(sys, "frozen", False) and mei_pass:
         path = Path(sys.executable).parent
         return path, Path(mei_pass) / "runtime", True

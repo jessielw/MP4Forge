@@ -4,7 +4,7 @@ export interface MuxJob {
   id: string;
   status: "pending" | "processing" | "completed" | "failed";
   progress: number;
-  videoFile?: string;
+  videoFile?: string | null;
   videoLanguage?: string;
   videoTitle?: string;
   videoDelay?: number;

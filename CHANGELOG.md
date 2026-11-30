@@ -5,7 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-# [2.1.4] - 2026-07-21
+## [Unreleased]
+
+### Added
+
+- Mux one or more audio tracks into an `.m4a` file on desktop and WebUI. [#52](https://github.com/jessielw/MP4Forge/issues/52)
+
+### Fixed
+
+- Restore startup when running the application from source.
+
+## [2.1.4] - 2026-07-21
 
 ### Changed
 
