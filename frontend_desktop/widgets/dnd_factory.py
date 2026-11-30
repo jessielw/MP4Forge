@@ -24,7 +24,7 @@ class DNDMixin:
                     if self.supported_extensions:
                         if (
                             "*" in self.supported_extensions
-                            or drop.suffix in self.supported_extensions
+                            or drop.suffix.lower() in self.supported_extensions
                         ):
                             event.acceptProposedAction()
                 elif drop.is_dir() and self.accept_dir:

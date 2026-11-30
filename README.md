@@ -34,7 +34,7 @@ A modern MP4 muxing tool with a desktop GUI interface, powered by MP4Box.
 ### Supported Formats
 
 **Video**: H.264/AVC, H.265/HEVC, MP4/M4V  
-**Audio**: AAC, AC3, E-AC3, MP2, MP3, Opus, OGG, MP4/M4A (with multi-track selection)  
+**Audio**: AAC/ADTS, AC-3, E-AC-3, Dolby AC-4 (including Immersive Stereo), DTS, Dolby TrueHD, FLAC, PCM WAV/AIFF, MP2, MP3, Opus, OGG, and MP4/M4A (with multi-track selection)\
 **Subtitles**: SRT, SSA, ASS, VTT, MP4/M4V  
 **Chapters**: OGM, XML, MP4 (extracted from existing files)  
 **Output**: MP4 for video jobs and M4A for audio-only jobs
@@ -42,6 +42,8 @@ A modern MP4 muxing tool with a desktop GUI interface, powered by MP4Box.
 ## Desktop Application Requirements
 
 **MP4Box** must be installed and available in your system PATH, or configured in the application settings.
+
+Dolby AC-4 muxing requires GPAC 26.02 or newer with the AC-4 reframer enabled. Mp4Forge passes through the encoded audio and its presentations. Playback support depends on the player and device. [GPAC 26.02 release notes](https://github.com/gpac/gpac/releases/tag/v26.02.0)
 
 - Download MP4Box: [GPAC Downloads](https://gpac.io/downloads/)
 - Or install via package manager:

@@ -2,6 +2,7 @@
   import FileInput from "./FileInput.svelte";
   import LanguageSelect from "./LanguageSelect.svelte";
   import MultiTrackWidget from "./MultiTrackWidget.svelte";
+  import { ApiClient } from "$lib/api";
   import {
     audioTracks,
     setDefaultAudioTrack,
@@ -10,6 +11,28 @@
   import { audioPresetTitles } from "$lib/stores/settings";
   import { currentTab } from "$lib/stores/navigation";
   import { toast } from "$lib/stores/toast";
+
+  const audioExtensions = [
+    ".aac",
+    ".ac3",
+    ".ac4",
+    ".adts",
+    ".aif",
+    ".aiff",
+    ".dts",
+    ".eac3",
+    ".ec3",
+    ".flac",
+    ".m4a",
+    ".mp2",
+    ".mp3",
+    ".mp4",
+    ".ogg",
+    ".opus",
+    ".thd",
+    ".truehd",
+    ".wav",
+  ];
 
   let activeTrackId = $state("");
   let contextMenuVisible = $state(false);
@@ -48,8 +71,6 @@
     compression_mode: "Compression Mode",
   };
 
-  let loading = $state(false);
-
   // compute mediaInfoRows directly from mediaInfoData
   const mediaInfoRows = $derived.by(() => {
     const data = activeTrack?.mediaInfoData;
@@ -73,6 +94,15 @@
           property: displayName,
           value: displayValue,
         });
+      }
+    }
+
+    if (data.format === "AC-4") {
+      for (const [key, value] of Object.entries(data)) {
+        const presentation = /^presentation_(\d+)$/.exec(key);
+        if (presentation && typeof value === "string" && value) {
+          rows.push({ property: `Presentation ${presentation[1]}`, value });
+        }
       }
     }
 
@@ -196,63 +226,46 @@
     }
   });
 
-  async function loadMediaInfo() {
-    if (!activeTrack?.filePath || loading) return;
+  async function handleFileSelect(filePath: string) {
+    const selectedTrack = activeTrack;
+    if (!selectedTrack) return;
+    if (selectedTrack.filePath === filePath && selectedTrack.mediaInfoData) return;
 
-    // don't reload if we already have MediaInfo for this file
-    if (activeTrack.mediaInfoData) return;
-
-    loading = true;
+    updateTrack({
+      filePath,
+      trackId: undefined,
+      mediaInfo: undefined,
+      mediaInfoData: undefined,
+    });
     try {
-      const response = await fetch("/api/mediainfo", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ file_path: activeTrack.filePath }),
-      });
+      const { mediainfo } = await ApiClient.getMediaInfo(filePath);
+      const audioTrackData = JSON.parse(mediainfo).tracks?.find(
+        (track: any) => track.track_type === "Audio"
+      );
+      if (!audioTrackData) return;
 
-      if (response.ok) {
-        const data = await response.json();
-        const parsed = JSON.parse(data.mediainfo);
-        const audioTrackData = parsed.tracks?.find(
-          (t: any) => t["track_type"] === "Audio"
-        );
-
-        if (audioTrackData) {
-          updateTrack({
-            mediaInfo: data.mediainfo,
+      audioTracks.update((tracks) =>
+        tracks.map((track) => {
+          if (track.id !== selectedTrack.id || track.filePath !== filePath) {
+            return track;
+          }
+          return {
+            ...track,
+            mediaInfo: mediainfo,
             mediaInfoData: audioTrackData,
-            language:
-              audioTrackData["language"]?.toLowerCase() || activeTrack.language,
-            title: audioTrackData["title"] || activeTrack.title,
-          });
-        }
-      }
+            language: audioTrackData.language?.toLowerCase() || track.language,
+            title: audioTrackData.title || track.title,
+          };
+        })
+      );
     } catch (e) {
       console.error("Failed to load MediaInfo:", e);
-    } finally {
-      loading = false;
     }
   }
 
-  function handleFileSelect(filePath: string) {
-    updateTrack({ filePath });
-    loadMediaInfo();
-  }
-
   function isAudioFile(fileName: string): boolean {
-    const audioExtensions = [
-      ".ac3",
-      ".aac",
-      ".mp4",
-      ".m4a",
-      ".mp2",
-      ".mp3",
-      ".opus",
-      ".ogg",
-      ".eac3",
-      ".ec3",
-    ];
-    return audioExtensions.some((ext) => fileName.toLowerCase().endsWith(ext));
+    const normalizedName = fileName.toLowerCase();
+    return audioExtensions.some((extension) => normalizedName.endsWith(extension));
   }
 </script>
 

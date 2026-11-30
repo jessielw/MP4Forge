@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Mux one or more audio tracks into an `.m4a` file on desktop and WebUI. [#52](https://github.com/jessielw/MP4Forge/issues/52)
+- Import Dolby AC-4, including Immersive Stereo, as well as FLAC, DTS, Dolby TrueHD, PCM WAV/AIFF, and `.adts` AAC on desktop and WebUI.
+- Show AC-4 presentation details in the WebUI Audio tab.
 
 ### Fixed
 

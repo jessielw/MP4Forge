@@ -1,4 +1,5 @@
 import re
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -21,23 +22,35 @@ from frontend_desktop.navigation.tabs.base import BaseTab
 from frontend_desktop.widgets.multi_tabbed_widget import MultiTabbedTabWidget
 from frontend_desktop.widgets.track_selector_dialog import TrackSelectorDialog
 
+AUDIO_EXTENSIONS = (
+    ".aac",
+    ".ac3",
+    ".ac4",
+    ".adts",
+    ".aif",
+    ".aiff",
+    ".dts",
+    ".eac3",
+    ".ec3",
+    ".flac",
+    ".m4a",
+    ".mp2",
+    ".mp3",
+    ".mp4",
+    ".ogg",
+    ".opus",
+    ".thd",
+    ".truehd",
+    ".wav",
+)
+
 
 class AudioTab(BaseTab[AudioState]):
     def __init__(self, parent=None):
+        patterns = " ".join(f"*{extension}" for extension in AUDIO_EXTENSIONS)
         super().__init__(
-            file_dialog_filters="Audio Files (*.ac3 *.aac *.mp4 *.m4a *.mp2 *.mp3 *.opus *.ogg *.eac3 *.ec3)",
-            dnd_extensions=(
-                ".ac3",
-                ".aac",
-                ".mp4",
-                ".m4a",
-                ".mp2",
-                ".mp3",
-                ".opus",
-                ".ogg",
-                ".eac3",
-                ".ec3",
-            ),
+            file_dialog_filters=f"Audio Files ({patterns})",
+            dnd_extensions=AUDIO_EXTENSIONS,
             parent=parent,
         )
         self.setObjectName("AudioTab")
@@ -61,6 +74,12 @@ class AudioTab(BaseTab[AudioState]):
 
         # listen for settings updates
         GSigs().preset_titles_updated.connect(self._populate_preset_titles)
+
+    @override
+    @Slot(list)
+    def _handle_dropped_file(self, file_paths: Sequence[str]) -> None:
+        self.selected_track_id = None
+        super()._handle_dropped_file(file_paths)
 
     @Slot()
     def _context_menu_requested(self) -> None:
